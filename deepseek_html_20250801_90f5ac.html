@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Табель учета рабочего времени транспорта ПО МЭС</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <style>
+        body {
+            margin: 0;
+            padding: 10px;
+            background-color: #f5f5f5;
+            font-family: sans-serif;
+        }
+        .container {
+            max-width: 100%;
+            margin: 0 auto;
+            background-color: white;
+            padding: 10px;
+            box-shadow: 0 0 5px rgba(0,0,0,0.1);
+        }
+        h1 {
+            text-align: center;
+            margin: 10px 0;
+            font-size: 1.5em;
+        }
+        .controls {
+            margin-bottom: 10px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 5px;
+            justify-content: center;
+        }
+        button {
+            padding: 5px 10px;
+            background-color: #3498db;
+            color: white;
+            border: none;
+            cursor: pointer;
+            font-size: 12px;
+        }
+        .filters {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 5px;
+            margin-bottom: 10px;
+            padding: 5px;
+            background-color: #f2f2f2;
+            border-radius: 4px;
+        }
+        .filter-input {
+            padding: 5px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-size: 12px;
+        }
+        .table-container {
+            overflow-x: auto;
+            max-height: 70vh;
+            overflow-y: auto;
+            border: 1px solid #ddd;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 12px;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 3px;
+            text-align: center;
+            height: 24px;
+            box-sizing: border-box;
+        }
+        /* Ширина столбцов */
+        th:nth-child(1), td:nth-child(1) { min-width: 80px; } /* Участок */
+        th:nth-child(2), td:nth-child(2) { min-width: 120px; } /* Тип - увеличен в 2 раза */
+        th:nth-child(3), td:nth-child(3) { min-width: 120px; } /* Марка - увеличен в 2 раза */
+        th:nth-child(4), td:nth-child(4) { min-width: 80px; } /* Гос.номер */
+        th:nth-child(n+5):nth-child(-n+34), 
+        td:nth-child(n+5):nth-child(-n+34) { min-width: 30px; } /* Дни */
+        th:nth-child(n+35), 
+        td:nth-child(n+35) { min-width: 30px; } /* Остальные колонки */
+        
+        th {
+            background-color: #f2f2f2;
+            position: sticky;
+            top: 0;
+        }
+        th:first-child, td:first-child {
+            position: sticky;
+            left: 0;
+            background-color: #f2f2f2;
+            z-index: 2;
+        }
+        select {
+            width: 100%;
+            height: 24px;
+            padding: 0;
+            border: 1px solid #ddd;
+            background-color: white;
+            font-size: 12px;
+            box-sizing: border-box;
+            -webkit-appearance: none;
+            -moz-appearance: none;
+            appearance: none;
+            text-align: center;
+            text-align-last: center;
+        }
+        input {
+            width: 100%;
+            height: 20px;
+            padding: 0 3px;
+            border: 1px solid #ddd;
+            box-sizing: border-box;
+            font-size: 12px;
+            text-align: center;
+        }
+        /* Цвета для статусов */
+        .status-Н { background-color: #a8e6a8; }
+        .status-ПР { background-color: #fff9a8; }
+        .status-ПВ { background-color: #e0e0e0; }
+        .status-ОР, .status-ТО, .status-КР, .status-ТР { background-color: #ffa8a8; }
+        .file-input {
+            display: none;
+        }
+        .hidden {
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Табель учета рабочего времени транспорта ПО МЭС</h1>
+        
+        <div class="controls">
+            <button id="saveBtn">Сохранить в Excel</button>
+            <button id="loadBtn">Загрузить из Excel</button>
+            <input type="file" id="fileInput" class="file-input" accept=".xlsx, .xls">
+            <button id="addRowBtn">+ Строка</button>
+            <button id="clearBtn">Очистить</button>
+            <button id="filterBtn">Фильтры</button>
+        </div>
+        
+        <div id="filterPanel" class="filters hidden">
+            <input type="text" id="filter1" class="filter-input" placeholder="Фильтр Участок">
+            <input type="text" id="filter2" class="filter-input" placeholder="Фильтр Тип">
+            <input type="text" id="filter3" class="filter-input" placeholder="Фильтр Марка">
+            <input type="text" id="filter4" class="filter-input" placeholder="Фильтр Гос.номер">
+            <button id="applyFilterBtn">Применить</button>
+            <button id="resetFilterBtn">Сбросить</button>
+        </div>
+        
+        <div class="table-container">
+            <table id="timeSheetTable">
+                <thead>
+                    <tr>
+                        <th rowspan="2">Участок</th>
+                        <th rowspan="2">Тип</th>
+                        <th rowspan="2">Марка</th>
+                        <th rowspan="2">Гос.номер</th>
+                        <th colspan="30">Дни</th>
+                        <th rowspan="2">Н</th>
+                        <th rowspan="2">ПР</th>
+                        <th rowspan="2">ПВ</th>
+                        <th rowspan="2">ОР</th>
+                        <th rowspan="2">ТО</th>
+                        <th rowspan="2">КР</th>
+                        <th rowspan="2">ТР</th>
+                        <th rowspan="2">В</th>
+                        <th rowspan="2">Смены</th>
+                        <th rowspan="2">КИП</th>
+                        <th rowspan="2">КТГ</th>
+                    </tr>
+                    <tr>
+                        <th>1</th><th>2</th><th>3</th><th>4</th><th>5</th>
+                        <th>6</th><th>7</th><th>8</th><th>9</th><th>10</th>
+                        <th>11</th><th>12</th><th>13</th><th>14</th><th>15</th>
+                        <th>16</th><th>17</th><th>18</th><th>19</th><th>20</th>
+                        <th>21</th><th>22</th><th>23</th><th>24</th><th>25</th>
+                        <th>26</th><th>27</th><th>28</th><th>29</th><th>30</th>
+                    </tr>
+                </thead>
+                <tbody id="tableBody"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            const tableBody = document.getElementById('tableBody');
+            const fileInput = document.getElementById('fileInput');
+            const filterPanel = document.getElementById('filterPanel');
+            const filterBtn = document.getElementById('filterBtn');
+            const applyFilterBtn = document.getElementById('applyFilterBtn');
+            const resetFilterBtn = document.getElementById('resetFilterBtn');
+            const statusOptions = ['Н', 'ПР', 'ПВ', 'ОР', 'ТО', 'КР', 'ТР'];
+            let allRowsData = [];
+            
+            function createSelect(value = '', onChangeCallback) {
+                const select = document.createElement('select');
+                select.innerHTML = `<option value=""></option>` + 
+                    statusOptions.map(opt => 
+                        `<option value="${opt}" ${value === opt ? 'selected' : ''}>${opt}</option>`
+                    ).join('');
+                
+                if (onChangeCallback) {
+                    select.addEventListener('change', onChangeCallback);
+                }
+                
+                return select;
+            }
+            
+            function createInput(value = '', isReadonly = false) {
+                const input = document.createElement('input');
+                input.type = 'text';
+                input.value = value;
+                input.readOnly = isReadonly;
+                return input;
+            }
+            
+            function updateRowCounts(row) {
+                const selects = row.querySelectorAll('select');
+                const counts = {
+                    'Н': 0, 'ПР': 0, 'ПВ': 0, 
+                    'ОР': 0, 'ТО': 0, 'КР': 0, 'ТР': 0
+                };
+                
+                selects.forEach(select => {
+                    const value = select.value;
+                    if (value && counts.hasOwnProperty(value)) {
+                        counts[value]++;
+                        select.className = '';
+                        if (value) select.classList.add(`status-${value}`);
+                    }
+                });
+                
+                const sumCells = row.querySelectorAll('td:nth-child(35), td:nth-child(36), td:nth-child(37), ' +
+                                                    'td:nth-child(38), td:nth-child(39), td:nth-child(40), td:nth-child(41)');
+                
+                sumCells[0].firstChild.value = counts['Н'];
+                sumCells[1].firstChild.value = counts['ПР'];
+                sumCells[2].firstChild.value = counts['ПВ'];
+                sumCells[3].firstChild.value = counts['ОР'];
+                sumCells[4].firstChild.value = counts['ТО'];
+                sumCells[5].firstChild.value = counts['КР'];
+                sumCells[6].firstChild.value = counts['ТР'];
+            }
+            
+            function addRow(rowData = {}, index) {
+                const row = document.createElement('tr');
+                row.dataset.index = index !== undefined ? index : allRowsData.length;
+                
+                // Базовые поля (4 колонки)
+                for (let i = 0; i < 4; i++) {
+                    const td = document.createElement('td');
+                    td.appendChild(createInput(rowData.inputs?.[i] || ''));
+                    row.appendChild(td);
+                }
+                
+                // Дни месяца (30 колонок)
+                for (let i = 0; i < 30; i++) {
+                    const td = document.createElement('td');
+                    const select = createSelect(rowData.selects?.[i] || '', function() {
+                        updateRowCounts(row);
+                        // Обновляем данные в allRowsData при изменении
+                        const rowIndex = row.dataset.index;
+                        if (rowIndex !== undefined) {
+                            allRowsData[rowIndex].selects[i] = select.value;
+                        }
+                    });
+                    if (select.value) select.classList.add(`status-${select.value}`);
+                    td.appendChild(select);
+                    row.appendChild(td);
+                }
+                
+                // Дополнительные поля (11 колонок)
+                for (let i = 0; i < 7; i++) {
+                    const td = document.createElement('td');
+                    td.appendChild(createInput(rowData.sums?.[i] || '0', true));
+                    row.appendChild(td);
+                }
+                
+                for (let i = 0; i < 4; i++) {
+                    const td = document.createElement('td');
+                    td.appendChild(createInput(rowData.inputs?.[i + 4] || ''));
+                    row.appendChild(td);
+                }
+                
+                tableBody.appendChild(row);
+                updateRowCounts(row);
+                
+                // Сохраняем данные строки
+                if (index === undefined) {
+                    allRowsData.push({
+                        inputs: rowData.inputs || ['', '', '', ''],
+                        selects: rowData.selects || Array(30).fill(''),
+                        sums: rowData.sums || Array(7).fill('0'),
+                        inputsExtra: rowData.inputsExtra || Array(4).fill('')
+                    });
+                }
+            }
+            
+            function initializeTable() {
+                tableBody.innerHTML = '';
+                allRowsData = [];
+                for (let i = 0; i < 30; i++) {
+                    addRow();
+                }
+            }
+            
+            function exportToExcel() {
+                const wb = XLSX.utils.book_new();
+                const wsData = [];
+                
+                // Заголовки
+                const headers = [
+                    'Участок', 'Тип', 'Марка', 'Гос.номер',
+                    ...Array.from({length: 30}, (_, i) => `День ${i+1}`),
+                    'Н', 'ПР', 'ПВ', 'ОР', 'ТО', 'КР', 'ТР',
+                    'В', 'Смены', 'КИП', 'КТГ'
+                ];
+                wsData.push(headers);
+                
+                // Данные
+                allRowsData.forEach(rowData => {
+                    const row = [
+                        ...rowData.inputs,
+                        ...rowData.selects,
+                        ...rowData.sums,
+                        ...rowData.inputsExtra
+                    ];
+                    wsData.push(row);
+                });
+                
+                const ws = XLSX.utils.aoa_to_sheet(wsData);
+                XLSX.utils.book_append_sheet(wb, ws, "Табель");
+                XLSX.writeFile(wb, "Табель_учета_транспорта.xlsx");
+            }
+            
+            function importFromExcel(file) {
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    const data = new Uint8Array(e.target.result);
+                    const workbook = XLSX.read(data, {type: 'array'});
+                    const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+                    const jsonData = XLSX.utils.sheet_to_json(firstSheet, {header: 1});
+                    
+                    tableBody.innerHTML = '';
+                    allRowsData = [];
+                    
+                    // Пропускаем заголовки и обрабатываем данные
+                    jsonData.slice(1).forEach(row => {
+                        if (row.length < 4) return;
+                        
+                        const rowData = {
+                            inputs: row.slice(0, 4),
+                            selects: row.slice(4, 34),
+                            sums: row.slice(34, 41),
+                            inputsExtra: row.slice(41)
+                        };
+                        
+                        addRow(rowData);
+                    });
+                };
+                reader.readAsArrayBuffer(file);
+            }
+            
+            function applyFilters() {
+                const filter1 = document.getElementById('filter1').value.toLowerCase();
+                const filter2 = document.getElementById('filter2').value.toLowerCase();
+                const filter3 = document.getElementById('filter3').value.toLowerCase();
+                const filter4 = document.getElementById('filter4').value.toLowerCase();
+                
+                tableBody.innerHTML = '';
+                
+                allRowsData.forEach((rowData, index) => {
+                    const matchesFilter = 
+                        (filter1 === '' || String(rowData.inputs[0]).toLowerCase().includes(filter1)) &&
+                        (filter2 === '' || String(rowData.inputs[1]).toLowerCase().includes(filter2)) &&
+                        (filter3 === '' || String(rowData.inputs[2]).toLowerCase().includes(filter3)) &&
+                        (filter4 === '' || String(rowData.inputs[3]).toLowerCase().includes(filter4));
+                    
+                    if (matchesFilter) {
+                        addRow(rowData, index);
+                    }
+                });
+            }
+            
+            function resetFilters() {
+                document.getElementById('filter1').value = '';
+                document.getElementById('filter2').value = '';
+                document.getElementById('filter3').value = '';
+                document.getElementById('filter4').value = '';
+                
+                tableBody.innerHTML = '';
+                allRowsData.forEach((rowData, index) => {
+                    addRow(rowData, index);
+                });
+            }
+            
+            function clearTable() {
+                if (confirm('Очистить таблицу?')) {
+                    initializeTable();
+                }
+            }
+            
+            // Назначаем обработчики
+            document.getElementById('saveBtn').addEventListener('click', exportToExcel);
+            document.getElementById('loadBtn').addEventListener('click', () => fileInput.click());
+            fileInput.addEventListener('change', (e) => {
+                if (e.target.files.length) {
+                    importFromExcel(e.target.files[0]);
+                }
+            });
+            document.getElementById('addRowBtn').addEventListener('click', () => addRow());
+            document.getElementById('clearBtn').addEventListener('click', clearTable);
+            filterBtn.addEventListener('click', () => {
+                filterPanel.classList.toggle('hidden');
+            });
+            applyFilterBtn.addEventListener('click', applyFilters);
+            resetFilterBtn.addEventListener('click', resetFilters);
+            
+            // Инициализация
+            initializeTable();
+        });
+    </script>
+</body>
+</html>
